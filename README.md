@@ -109,6 +109,23 @@ docker run --rm --ipc=host -v "$PWD:/data" \
 
 ---
 
+## Tests
+
+The test suite uses Python's standard `unittest` runner (and is also compatible with `pytest`). Pure-Python and NumPy unit tests run everywhere; integration tests requiring `torch`, `uproot`, or `MinkowskiEngine` skip automatically when those packages are unavailable.
+
+```bash
+# Run locally (or inside the Docker images by bind-mounting tests/)
+python -m unittest discover -s tests -v
+
+# Example: run preprocessing tests inside sfs-process
+docker run --rm -v "$PWD:/work" -w /work sfs-process python -m unittest tests.test_config tests.test_process -v
+
+# Example: run dataset/model/training tests inside sfs-train-cpu (or sfs-train with --gpus all)
+docker run --rm -v "$PWD:/work" -w /work sfs-train-cpu python -m unittest tests.test_dataset tests.test_model tests.test_train -v
+```
+
+---
+
 ## Configuration
 
 All settings are read from environment variables in [`config.py`](config.py):
@@ -166,3 +183,4 @@ All settings are read from environment variables in [`config.py`](config.py):
 - [`model.py`](model.py): `MultiPlaneSparseEvidenceUResNet` 2D sparse UResNet with preset configurations, local evidence pooling, and optional embedding correction (`ZeroInitCorrection`).
 - [`train.py`](train.py): End-to-end training and validation loop (`train_llr`), polynomial LR schedule (`poly_lr`), TSV logging, and checkpoint serialisation.
 - [`Dockerfile.process`](Dockerfile.process), [`Dockerfile.train`](Dockerfile.train), [`Dockerfile.train.cpu`](Dockerfile.train.cpu), [`.dockerignore`](.dockerignore): Container definitions for CPU preprocessing, CUDA GPU training, and CPU-only `MinkowskiEngine` training.
+- [`tests/`](tests/): `unittest` suite covering `config.py`, `process.py`, `dataset.py`, `model.py`, and `train.py` (with automatic skips when optional dependencies are absent).

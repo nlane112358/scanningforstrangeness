@@ -10,5 +10,6 @@ shards
 checkpoints
 .env
 README.md
+tests
 Dockerfile*
 .dockerignore
