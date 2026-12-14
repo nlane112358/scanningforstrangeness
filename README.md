@@ -72,17 +72,19 @@ python train.py
 
 ## Docker
 
-Three Dockerfiles split the lightweight preprocessing stage from the `MinkowskiEngine` training builds:
+Four Dockerfiles cover preprocessing, GPU/CPU training, and full test execution:
 
 - **[`Dockerfile.process`](Dockerfile.process)** — `python:3.10-slim` with `numpy<2`, `uproot>=5`, `cramjam` (for LZ4/ZSTD-compressed ROOT files), and CPU-only PyTorch (`2.1.2` by default).
 - **[`Dockerfile.train`](Dockerfile.train)** — CUDA GPU training image based on `pytorch/pytorch:2.1.2-cuda11.8-cudnn8-devel` with `MinkowskiEngine` compiled from source (`--force_cuda --blas=openblas`) and Thrust header patches for newer CUDA toolkits.
 - **[`Dockerfile.train.cpu`](Dockerfile.train.cpu)** — CPU-only training image based on `ubuntu:22.04` (Python 3.10, GCC 11) with CPU-only PyTorch and `MinkowskiEngine` built with `--cpu_only --blas=openblas`.
+- **[`Dockerfile.test`](Dockerfile.test)** — Standalone test image mirroring `Dockerfile.train.cpu` through `MinkowskiEngine` (for Docker layer cache reuse) and adding `uproot>=5`, `cramjam`, all five scripts, and `tests/` to run the entire suite with zero skips.
 
 ```bash
-# Build images
+# Build images (or use `make build`)
 docker build -f Dockerfile.process -t sfs-process .
 docker build -f Dockerfile.train -t sfs-train .
 docker build -f Dockerfile.train.cpu -t sfs-train-cpu .
+docker build -f Dockerfile.test -t sfs-test .
 
 # 1. Preprocess events.root -> shards/
 docker run --rm -v "$PWD:/data" \
@@ -114,14 +116,19 @@ docker run --rm --ipc=host -v "$PWD:/data" \
 The test suite uses Python's standard `unittest` runner (and is also compatible with `pytest`). Pure-Python and NumPy unit tests run everywhere; integration tests requiring `torch`, `uproot`, or `MinkowskiEngine` skip automatically when those packages are unavailable.
 
 ```bash
-# Run locally (or inside the Docker images by bind-mounting tests/)
+# Run locally (or via `make test`)
 python -m unittest discover -s tests -v
 
-# Example: run preprocessing tests inside sfs-process
-docker run --rm -v "$PWD:/work" -w /work sfs-process python -m unittest tests.test_config tests.test_process -v
+# Run the full test suite inside Dockerfile.test (all dependencies installed)
+docker build -f Dockerfile.test -t sfs-test .
+docker run --rm sfs-test
+# Or: make docker-test
 
-# Example: run dataset/model/training tests inside sfs-train-cpu (or sfs-train with --gpus all)
-docker run --rm -v "$PWD:/work" -w /work sfs-train-cpu python -m unittest tests.test_dataset tests.test_model tests.test_train -v
+# Common Makefile shortcuts (run `make help` for the full list and overrides)
+make check
+make build-process && make process ROOT_FILE=events.root SHARDS_DIR=shards
+make build-train && make train
+make build-train-cpu && make train-cpu
 ```
 
 ---
@@ -182,5 +189,5 @@ All settings are read from environment variables in [`config.py`](config.py):
 - [`dataset.py`](dataset.py): LRU-cached `ShardDataset`, weight-sampled `BalancedBatchSampler`, and `collate_sparse_planes` (`collate_me_fusion`).
 - [`model.py`](model.py): `MultiPlaneSparseEvidenceUResNet` 2D sparse UResNet with preset configurations, local evidence pooling, and optional embedding correction (`ZeroInitCorrection`).
 - [`train.py`](train.py): End-to-end training and validation loop (`train_llr`), polynomial LR schedule (`poly_lr`), TSV logging, and checkpoint serialisation.
-- [`Dockerfile.process`](Dockerfile.process), [`Dockerfile.train`](Dockerfile.train), [`Dockerfile.train.cpu`](Dockerfile.train.cpu), [`.dockerignore`](.dockerignore): Container definitions for CPU preprocessing, CUDA GPU training, and CPU-only `MinkowskiEngine` training.
+- [`Dockerfile.process`](Dockerfile.process), [`Dockerfile.train`](Dockerfile.train), [`Dockerfile.train.cpu`](Dockerfile.train.cpu), [`Dockerfile.test`](Dockerfile.test), [`.dockerignore`](.dockerignore), [`Makefile`](Makefile): Container definitions, test image, and build/run shortcuts.
 - [`tests/`](tests/): `unittest` suite covering `config.py`, `process.py`, `dataset.py`, `model.py`, and `train.py` (with automatic skips when optional dependencies are absent).
