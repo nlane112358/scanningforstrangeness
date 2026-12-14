@@ -70,6 +70,45 @@ python train.py
 
 ---
 
+## Docker
+
+Three Dockerfiles split the lightweight preprocessing stage from the `MinkowskiEngine` training builds:
+
+- **[`Dockerfile.process`](Dockerfile.process)** — `python:3.10-slim` with `numpy<2`, `uproot>=5`, `cramjam` (for LZ4/ZSTD-compressed ROOT files), and CPU-only PyTorch (`2.1.2` by default).
+- **[`Dockerfile.train`](Dockerfile.train)** — CUDA GPU training image based on `pytorch/pytorch:2.1.2-cuda11.8-cudnn8-devel` with `MinkowskiEngine` compiled from source (`--force_cuda --blas=openblas`) and Thrust header patches for newer CUDA toolkits.
+- **[`Dockerfile.train.cpu`](Dockerfile.train.cpu)** — CPU-only training image based on `ubuntu:22.04` (Python 3.10, GCC 11) with CPU-only PyTorch and `MinkowskiEngine` built with `--cpu_only --blas=openblas`.
+
+```bash
+# Build images
+docker build -f Dockerfile.process -t sfs-process .
+docker build -f Dockerfile.train -t sfs-train .
+docker build -f Dockerfile.train.cpu -t sfs-train-cpu .
+
+# 1. Preprocess events.root -> shards/
+docker run --rm -v "$PWD:/data" \
+  -e ROOT_FILE=/data/events.root \
+  -e SHARDS_DIR=/data/shards \
+  sfs-process
+
+# 2. Train on CUDA GPU (pass --ipc=host or --shm-size when NUM_WORKERS > 0)
+docker run --rm --gpus all --ipc=host -v "$PWD:/data" \
+  -e SHARDS_DIR=/data/shards \
+  -e CHECKPOINT_PATH=/data/checkpoints/checkpoint.pt \
+  -e LOSS_LOG_PATH=/data/loss.tsv \
+  sfs-train
+
+# 3. Train on CPU
+docker run --rm --ipc=host -v "$PWD:/data" \
+  -e SHARDS_DIR=/data/shards \
+  -e CHECKPOINT_PATH=/data/checkpoints/checkpoint.pt \
+  -e LOSS_LOG_PATH=/data/loss.tsv \
+  sfs-train-cpu
+```
+
+> **Build tips:** On `Dockerfile.train`, narrow `--build-arg TORCH_CUDA_ARCH_LIST="8.6"` to speed up compilation, tune `--build-arg MAX_JOBS=2` on low-RAM hosts, or pass `--build-arg PYTORCH_IMAGE=pytorch/pytorch:2.2.1-cuda12.1-cudnn8-devel` for CUDA 12.1. Both training Dockerfiles also accept `MINKOWSKI_ENGINE_REPO` and `MINKOWSKI_ENGINE_REF`. On `linux/arm64` hosts where PyTorch's `/whl/cpu` index lacks a `2.1.2` wheel, build with `--platform linux/amd64` or override `--build-arg TORCH_INDEX_URL=https://pypi.org/simple`.
+
+---
+
 ## Configuration
 
 All settings are read from environment variables in [`config.py`](config.py):
@@ -126,3 +165,4 @@ All settings are read from environment variables in [`config.py`](config.py):
 - [`dataset.py`](dataset.py): LRU-cached `ShardDataset`, weight-sampled `BalancedBatchSampler`, and `collate_sparse_planes` (`collate_me_fusion`).
 - [`model.py`](model.py): `MultiPlaneSparseEvidenceUResNet` 2D sparse UResNet with preset configurations, local evidence pooling, and optional embedding correction (`ZeroInitCorrection`).
 - [`train.py`](train.py): End-to-end training and validation loop (`train_llr`), polynomial LR schedule (`poly_lr`), TSV logging, and checkpoint serialisation.
+- [`Dockerfile.process`](Dockerfile.process), [`Dockerfile.train`](Dockerfile.train), [`Dockerfile.train.cpu`](Dockerfile.train.cpu), [`.dockerignore`](.dockerignore): Container definitions for CPU preprocessing, CUDA GPU training, and CPU-only `MinkowskiEngine` training.

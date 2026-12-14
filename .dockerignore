@@ -1,0 +1,14 @@
+.git
+.gitignore
+__pycache__
+*.py[cod]
+*.so
+*.root
+*.pt
+loss.tsv
+shards
+checkpoints
+.env
+README.md
+Dockerfile*
+.dockerignore

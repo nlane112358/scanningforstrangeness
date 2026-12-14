@@ -1,0 +1,16 @@
+FROM python:3.10-slim
+
+ARG TORCH_VERSION=2.1.2
+ARG TORCH_INDEX_URL=https://download.pytorch.org/whl/cpu
+
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1
+
+RUN pip install --no-cache-dir --upgrade pip \
+    && pip install --no-cache-dir "numpy<2" "uproot>=5" cramjam \
+    && pip install --no-cache-dir "torch==${TORCH_VERSION}" --index-url "${TORCH_INDEX_URL}"
+
+WORKDIR /app
+COPY config.py process.py /app/
+
+CMD ["python", "/app/process.py"]

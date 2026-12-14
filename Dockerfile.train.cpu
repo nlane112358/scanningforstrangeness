@@ -1,0 +1,41 @@
+# Ubuntu 22.04 ships Python 3.10 and GCC 11, avoiding GCC 12 issues with MinkowskiEngine.
+FROM ubuntu:22.04
+
+ARG TORCH_VERSION=2.1.2
+ARG TORCH_INDEX_URL=https://download.pytorch.org/whl/cpu
+ARG MAX_JOBS=4
+ARG MINKOWSKI_ENGINE_REPO=https://github.com/NVIDIA/MinkowskiEngine.git
+ARG MINKOWSKI_ENGINE_REF=master
+
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1
+
+RUN DEBIAN_FRONTEND=noninteractive apt-get update && apt-get install -y --no-install-recommends \
+    build-essential \
+    cmake \
+    git \
+    libopenblas-dev \
+    ninja-build \
+    python3 \
+    python3-dev \
+    python3-pip \
+    python-is-python3 \
+    && rm -rf /var/lib/apt/lists/*
+
+# Keep NumPy <2 and setuptools <69 for MinkowskiEngine's setup.py compatibility.
+RUN pip install --no-cache-dir --upgrade pip \
+    && pip install --no-cache-dir "numpy<2" "setuptools<69" wheel \
+    && pip install --no-cache-dir "torch==${TORCH_VERSION}" --index-url "${TORCH_INDEX_URL}"
+
+RUN git clone --recursive "${MINKOWSKI_ENGINE_REPO}" /tmp/MinkowskiEngine \
+    && cd /tmp/MinkowskiEngine \
+    && git checkout "${MINKOWSKI_ENGINE_REF}" \
+    && git submodule update --init --recursive \
+    && unset CUDA_HOME \
+    && CXX=g++ MAX_JOBS="${MAX_JOBS}" python setup.py install --cpu_only --blas=openblas \
+    && rm -rf /tmp/MinkowskiEngine
+
+WORKDIR /app
+COPY config.py dataset.py model.py train.py /app/
+
+CMD ["python", "/app/train.py"]
